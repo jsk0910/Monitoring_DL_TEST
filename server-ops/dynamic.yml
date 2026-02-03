@@ -1,0 +1,32 @@
+http:
+  routers:
+    # 1. Webhook 라우터
+    webhook-router:
+      rule: "Host(`hook.localhost`)"
+      service: "webhook-service"
+    
+    # 2. Portainer 라우터 (관리자 도구 안정성 확보)
+    portainer-router:
+      rule: "Host(`admin.localhost`)"
+      service: "portainer-service"
+
+    # 3. Monitoring 라우터
+    monitor-router:
+      rule: "Host(`monitor.localhost`)"
+      service: "monitor-service"
+      
+  services:
+    webhook-service:
+      loadBalancer:
+        servers:
+          - url: "http://lab-deployer:9000" # 컨테이너 이름 사용
+    
+    portainer-service:
+      loadBalancer:
+        servers:
+          - url: "http://lab-manager:9000"
+          
+    monitor-service:
+      loadBalancer:
+        servers:
+          - url: "http://lab-monitor:3001"

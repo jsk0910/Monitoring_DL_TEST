@@ -1,0 +1,13 @@
+[
+  {
+    "id": "deploy",
+    "execute-command": "/scripts/deploy.sh",
+    "command-working-directory": "/scripts",
+    "pass-arguments-to-command": [
+      {
+        "source": "url",
+        "name": "target"
+      }
+    ]
+  }
+]

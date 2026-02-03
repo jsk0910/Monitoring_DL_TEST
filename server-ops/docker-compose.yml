@@ -1,0 +1,91 @@
+services:
+  # [CORE] 0. Docker Socket Proxy (WSL2 호환성 및 보안 해결사)
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    container_name: lab-socket-proxy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - CONTAINERS=1
+      - SERVICES=1
+      - NETWORKS=1
+    networks:
+      - lab_network
+    restart: always
+
+  # [CORE] 1. Traefik (게이트웨이)
+  traefik:
+    image: traefik:v2.10
+    container_name: lab-gateway
+    command:
+      - "--api.insecure=true"
+      - "--entrypoints.web.address=:80"
+      - "--log.level=INFO"
+      
+      # [전략 1] 고정 서비스(Webhook, Portainer)는 파일 설정으로 확실하게 연결
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
+      
+      # [전략 2] 실험 프로젝트(Experiment)는 Proxy를 통해 자동 탐색
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false" # 실험 프로젝트만 라벨로 노출
+      - "--providers.docker.endpoint=tcp://socket-proxy:2375" # 소켓 파일 대신 TCP 사용 (에러 해결)
+      
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - ./dynamic.yml:/etc/traefik/dynamic.yml:ro
+    networks:
+      - lab_network
+    depends_on:
+      - socket-proxy
+    restart: always
+
+  # [OPS] 2. Webhook (배포 엔진)
+  webhook:
+    image: almir/webhook
+    container_name: lab-deployer
+    command: -verbose -hooks=/etc/webhook/hooks.json -hotreload
+    volumes:
+      # 프로젝트 소스 코드 폴더
+      - /home/vml/projects/Monitoring_DL_TEST/projects:/home/vml/projects/Monitoring_DL_TEST/projects
+      # 설정 파일
+      - ./deploy-engine/hooks.json:/etc/webhook/hooks.json
+      - ./deploy-engine/global_deploy.sh:/scripts/deploy.sh
+      # Docker 실행 권한 (Webhook은 명령을 내려야 하므로 직접 소켓 사용)
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/docker:/usr/bin/docker
+      # [중요] 호스트에서 다운받은 만능 docker-compose 실행 파일
+      - ./deploy-engine/docker-compose:/usr/local/bin/docker-compose
+    networks:
+      - lab_network
+    environment:
+      - PROJECT_ROOT=/home/vml/projects/Monitoring_DL_TEST/projects
+
+  # [OPS] 3. Portainer (관리 대시보드)
+  portainer:
+    image: portainer/portainer-ce
+    container_name: lab-manager
+    volumes:
+      - portainer_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - lab_network
+
+  # [OPS] 4. Uptime Kuma (모니터링)
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: lab-monitor
+    volumes:
+      - uptime-kuma-data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - lab_network
+
+networks:
+  lab_network:
+    external: true
+
+volumes:
+  portainer_data:
+  uptime-kuma-data:
