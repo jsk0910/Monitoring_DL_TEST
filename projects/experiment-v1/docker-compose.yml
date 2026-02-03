@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  # 1. 학습용 컨테이너 (GPU 등)
+  training-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: experiment-runner
+    working_dir: /app
+    
+    # [핵심 1] Bind Mount: 내 컴퓨터의 src 폴더를 컨테이너가 '참조'하게 함
+    # 이제 코드를 수정하고 저장하면, 컨테이너 안에서도 즉시 바뀝니다! (재빌드 X)
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data
+      - ./logs:/app/logs   # 텐서보드 로그가 쌓일 곳
+      - ./.env:/app/.env
+    
+    env_file:
+      - .env
+    
+    # [핵심 2] 개발 중 라이브러리 추가 대응
+    # 컨테이너 안에서 'pip install'을 했다면 그건 컨테이너 죽으면 사라집니다.
+    # 해결책: requirements.txt를 수정하고 배포 트리거를 다시 당기면 됩니다.
+    
+    command: python src/main.py
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    labels:
+      # 학습 상태 모니터링용 (선택)
+      - "traefik.enable=false" 
+
+  # [NEW] 2. 텐서보드 서비스
+  tensorboard:
+    image: tensorflow/tensorflow:latest
+    container_name: experiment-tensorboard
+    command: tensorboard --logdir=/logs --host=0.0.0.0 --port=6006
+    volumes:
+      # 학습 컨테이너와 같은 로그 폴더를 공유해야 함
+      - ./logs:/logs
+    labels:
+      - "traefik.enable=true"
+      # [접속 주소] http://board.experiment-v1.localhost 로 접속 가능
+      - "traefik.http.routers.tb-v1.rule=Host(`board.experiment-v1.localhost`)"
+      - "traefik.http.services.tb-v1.loadbalancer.server.port=6006"
+    networks:
+      - lab_network  # Traefik과 통신하기 위해 외부 네트워크 연결 필요
+
+# Traefik 네트워크 연결 (server-ops에서 만든 네트워크)
+networks:
+  lab_network:
+    external: true
